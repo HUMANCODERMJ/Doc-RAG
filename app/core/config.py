@@ -46,12 +46,14 @@ class Settings(BaseSettings):
     )
 
     # --- Chunking ---
-    chunk_size: int = Field(default=1000, ge=100, description="Target chunk size in characters")
+    chunk_size: int = Field(
+        default=800, ge=100, description="Target chunk size in approximate tokens"
+    )
     chunk_overlap: int = Field(
-        default=200, ge=0, description="Overlap between adjacent chunks in characters"
+        default=120, ge=0, description="Overlap between adjacent chunks in approximate tokens"
     )
     min_chunk_size: int = Field(
-        default=100, ge=1, description="Minimum valid chunk size in characters"
+        default=100, ge=1, description="Minimum valid chunk size in approximate tokens"
     )
 
     # --- Retrieval ---

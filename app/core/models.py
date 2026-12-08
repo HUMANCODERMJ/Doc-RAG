@@ -41,17 +41,21 @@ class Document(BaseModel):
 
 
 class ExtractedPage(BaseModel):
-    """Text extracted from a single page of a document."""
+    """Text extracted from a single page of a document.
+
+    Empty or whitespace-only text is permitted to preserve page numbering
+    for pages that contain no extractable content.
+    """
 
     document_id: UUID
     page_number: int = Field(..., ge=1, description="One-based page number")
-    text: str = Field(..., description="Extracted page text")
+    text: str = Field(default="", description="Extracted page text")
 
     @field_validator("text")
     @classmethod
-    def _text_not_empty(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("page text must not be empty")
+    def _text_not_none(cls, v: str | None) -> str:
+        if v is None or not v.strip():
+            return ""
         return v
 
 

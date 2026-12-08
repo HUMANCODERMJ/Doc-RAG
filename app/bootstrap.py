@@ -7,9 +7,7 @@ This module is the composition root of the application. It is responsible for:
 * Injecting dependencies into application services.
 * Exposing initialized dependencies to the presentation layer.
 
-For Milestone 1, infrastructure implementations do not yet exist, so placeholder
-components are used. Accessing any placeholder raises ``NotImplementedError``
-with a clear message. No Streamlit initialization occurs here.
+No Streamlit initialization occurs here.
 """
 
 from dataclasses import dataclass
@@ -30,6 +28,9 @@ from app.core.interfaces import (
     TextCleaner,
     VectorStore,
 )
+from app.ingestion.chunker import create_text_chunker
+from app.ingestion.pdf_extractor import create_pdf_extractor
+from app.ingestion.text_cleaner import create_text_cleaner
 
 
 class _PlaceholderComponent:
@@ -43,23 +44,6 @@ class _PlaceholderComponent:
             f"{self._component_name} is not yet implemented "
             f"(method/attribute '{item} accessed)"
         )
-
-
-class _PlaceholderPDFExtractor(_PlaceholderComponent, PDFExtractor):
-    def extract(self, file_path: str) -> Any:
-        raise NotImplementedError("PDFExtractor is not yet implemented")
-
-
-class _PlaceholderTextCleaner(_PlaceholderComponent, TextCleaner):
-    def clean(self, text: str) -> Any:
-        raise NotImplementedError("TextCleaner is not yet implemented")
-
-
-class _PlaceholderTextChunker(_PlaceholderComponent, TextChunker):
-    def chunk(
-        self, document_id: str, pages: list[Any]
-    ) -> Any:
-        raise NotImplementedError("TextChunker is not yet implemented")
 
 
 class _PlaceholderEmbeddingProvider(_PlaceholderComponent, EmbeddingProvider):
@@ -146,7 +130,8 @@ class BootstrapResult:
     """Result of the bootstrap composition.
 
     Holds the application settings and all infrastructure dependencies.
-    Placeholders are used where concrete implementations do not yet exist.
+    Concrete implementations are used for ingestion components; placeholders
+    remain for components not yet built.
     """
 
     settings: Settings
@@ -164,17 +149,18 @@ class BootstrapResult:
 def bootstrap() -> BootstrapResult:
     """Compose and return the application object graph.
 
-    Loads application configuration, instantiates infrastructure dependencies
-    (placeholder components where implementations are not yet available), and
-    wires them together for consumption by the presentation layer.
+    Loads application configuration, instantiates concrete ingestion
+    components (PDFExtractor, TextCleaner, TextChunker), and uses placeholder
+    components for infrastructure not yet implemented. Wires them together
+    for consumption by the presentation layer.
     """
     settings = get_settings()
 
     return BootstrapResult(
         settings=settings,
-        pdf_extractor=_PlaceholderPDFExtractor("PDFExtractor"),
-        text_cleaner=_PlaceholderTextCleaner("TextCleaner"),
-        text_chunker=_PlaceholderTextChunker("TextChunker"),
+        pdf_extractor=create_pdf_extractor(),
+        text_cleaner=create_text_cleaner(),
+        text_chunker=create_text_chunker(settings=settings),
         embedding_provider=_PlaceholderEmbeddingProvider("EmbeddingProvider"),
         vector_store=_PlaceholderVectorStore("VectorStore"),
         document_repository=_PlaceholderDocumentRepository("DocumentRepository"),

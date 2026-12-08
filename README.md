@@ -38,7 +38,7 @@ doc-rag/
 │   ├── unit/
 │   ├── integration/
 │   └── evaluation/
-├── .env                         # Runtime secrets (gitignored)
+├── .env                         # Runtime secrets (created from .env.example; gitignored)
 ├── .env.example                 # Configuration template
 ├── .gitignore                   # Git ignore rules
 ├── pyproject.toml               # Project configuration & dependencies
@@ -96,11 +96,12 @@ All models are Pydantic `BaseModel` subclasses with field validation, independen
 Only production dependencies:
 - `pydantic>=2.0,<3.0`
 - `pydantic-settings>=2.0,<3.0`
+- `pypdf>=4.0,<5.0` — PDF text extraction (Milestone 2)
 
 Test dependencies:
 - `pytest>=7.0`
 
-**No LangChain, LlamaIndex, FastAPI, or other frameworks added.**
+**No LangChain, LlamaIndex, FastAPI, OCR libraries, or tokenizer frameworks added.**
 
 ## Getting Started
 
