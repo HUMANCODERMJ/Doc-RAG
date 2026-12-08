@@ -51,10 +51,13 @@ def test_extracted_page_page_number_one_based() -> None:
         ExtractedPage(document_id=uuid4(), page_number=0, text="hello")
 
 
-def test_extracted_page_empty_text_rejected() -> None:
-    """ExtractedPage should reject empty text."""
-    with pytest.raises(ValidationError):
-        ExtractedPage(document_id=uuid4(), page_number=1, text="   ")
+def test_extracted_page_empty_text_allowed() -> None:
+    """ExtractedPage should allow empty text to preserve empty pages."""
+    page = ExtractedPage(document_id=uuid4(), page_number=1, text="")
+    assert page.text == ""
+
+    page = ExtractedPage(document_id=uuid4(), page_number=2, text="   ")
+    assert page.text == ""
 
 
 def test_document_chunk_page_end_gte_page_start() -> None:

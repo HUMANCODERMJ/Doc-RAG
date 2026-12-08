@@ -33,7 +33,7 @@ def test_settings_loads_from_environment(_set_env: None) -> None:
     settings = Settings()
     assert settings.gemini_api_key == "test-api-key-12345"
     assert settings.gemini_model_name == "gemini-1.5-pro"
-    assert settings.chunk_size == 1000
+    assert settings.chunk_size == 800
 
 
 def test_settings_defaults(_set_env: None) -> None:
