@@ -36,6 +36,9 @@ from app.ingestion.text_cleaner import create_text_cleaner
 from app.retrieval.bm25_index import create_bm25_index
 from app.retrieval.dense_retriever import create_dense_retriever
 from app.retrieval.lexical_retriever import create_lexical_retriever
+from app.retrieval.hybrid_retriever import create_hybrid_retriever
+from app.retrieval.rrf import create_rrf
+from app.retrieval.context_builder import create_context_builder
 from app.services.indexing_service import create_indexing_service
 from app.storage.chroma_store import create_chroma_store
 from app.storage.document_store import create_document_store
@@ -115,6 +118,9 @@ class BootstrapResult:
     dense_retriever: Any  # DenseRetriever
     lexical_retriever: Any  # LexicalRetriever
     bm25_index: Any  # BM25Index
+    rrf: Any  # ReciprocalRankFusion
+    hybrid_retriever: Any  # HybridRetriever
+    context_builder: Any  # ContextBuilder
     indexing_service: Any  # IndexingService
     lexical_search: LexicalSearchProvider
     llm_provider: LLMProvider
@@ -124,8 +130,9 @@ def bootstrap() -> BootstrapResult:
     """Compose and return the application object graph.
 
     Loads application configuration, instantiates concrete components for
-    ingestion, embedding, vector storage, dense retrieval, and lexical retrieval.
-    Wires them together for consumption by the presentation layer.
+    ingestion, embedding, vector storage, dense retrieval, lexical retrieval,
+    hybrid retrieval, and context building. Wires them together for
+    consumption by the presentation layer.
     """
     settings = get_settings()
 
@@ -156,13 +163,23 @@ def bootstrap() -> BootstrapResult:
     )
     lexical_search = lexical_retriever  # LexicalRetriever implements LexicalSearchProvider
 
+    # Concrete hybrid retrieval components
+    rrf = create_rrf(settings=settings)
+    hybrid_retriever = create_hybrid_retriever(
+        dense_retriever=dense_retriever,
+        lexical_retriever=lexical_retriever,
+        rrf=create_rrf(settings=settings),
+        settings=settings,
+    )
+    context_builder = create_context_builder(settings=settings)
+
     # Concrete indexing service (with lexical search)
     indexing_service = create_indexing_service(
         ingestion_service=None,  # Will use defaults
         embedding_service=embedding_service,
         vector_store=vector_store,
         document_repository=document_repository,
-        lexical_search=lexical_search,
+        lexical_search=lexical_retriever,  # LexicalRetriever implements LexicalSearchProvider
         settings=settings,
     )
 
@@ -179,6 +196,14 @@ def bootstrap() -> BootstrapResult:
         dense_retriever=dense_retriever,
         lexical_retriever=lexical_retriever,
         bm25_index=bm25_index,
+        rrf=create_rrf(settings=settings),
+        hybrid_retriever=create_hybrid_retriever(
+            dense_retriever=dense_retriever,
+            lexical_retriever=lexical_retriever,
+            rrf=create_rrf(settings=settings),
+            settings=settings,
+        ),
+        context_builder=create_context_builder(settings=settings),
         indexing_service=indexing_service,
         lexical_search=lexical_search,
         llm_provider=_PlaceholderLLMProvider("LLMProvider"),

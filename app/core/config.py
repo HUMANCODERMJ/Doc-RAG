@@ -81,14 +81,26 @@ class Settings(BaseSettings):
     bm25_b: float = Field(
         default=0.75, ge=0.0, le=1.0, description="BM25 b parameter (document length normalization)"
     )
+    # Hybrid retrieval settings
+    dense_retrieval_top_k: int = Field(
+        default=10, ge=1, description="Number of candidates from dense retrieval for hybrid search"
+    )
+    lexical_retrieval_top_k: int = Field(
+        default=10, ge=1, description="Number of candidates from lexical retrieval for hybrid search"
+    )
     final_top_k: int = Field(
-        default=5, ge=1, description="Final number of chunks after re-ranking"
+        default=5, ge=1, description="Final number of chunks after RRF fusion and ranking"
     )
     rrf_constant: int = Field(
         default=60, ge=1, description="Reciprocal Rank Fusion constant k"
     )
     embedding_batch_size: int = Field(
         default=32, ge=1, le=100, description="Batch size for embedding API calls"
+    )
+
+    # --- Context Building ---
+    context_token_budget: int = Field(
+        default=4000, ge=100, description="Maximum approximate token budget for context"
     )
 
     # --- Generation ---
@@ -134,14 +146,38 @@ class Settings(BaseSettings):
             raise ValueError(f"embedding task type must be one of {allowed}")
         return v
 
+    @field_validator("rrf_constant")
+    @classmethod
+    def _validate_rrf_constant(cls, v: int) -> int:
+        """RRF constant must be positive."""
+        if v < 1:
+            raise ValueError("rrf_constant must be >= 1")
+        return v
+
+    @field_validator("dense_retrieval_top_k", "lexical_retrieval_top_k")
+    @classmethod
+    def _validate_hybrid_top_k(cls, v: int) -> int:
+        """Hybrid retrieval top-k values must be positive."""
+        if v < 1:
+            raise ValueError("hybrid retrieval top-k must be >= 1")
+        return v
+
+    @field_validator("context_token_budget")
+    @classmethod
+    def _validate_context_budget(cls, v: int) -> int:
+        """Context token budget must be reasonable."""
+        if v < 100:
+            raise ValueError("context_token_budget must be >= 100")
+        return v
+
     @model_validator(mode="after")
     def _validate_final_top_k(self) -> "Settings":
         """final_top_k must not exceed the maximum retrieval candidate count."""
-        max_candidates = max(self.dense_top_k, self.bm25_top_k)
+        max_candidates = max(self.dense_retrieval_top_k, self.lexical_retrieval_top_k)
         if self.final_top_k > max_candidates:
             raise ValueError(
                 f"final_top_k ({self.final_top_k}) must not exceed "
-                f"max(dense_top_k, bm25_top_k) ({max_candidates})"
+                f"max(dense_retrieval_top_k, lexical_retrieval_top_k) ({max_candidates})"
             )
         return self
 
