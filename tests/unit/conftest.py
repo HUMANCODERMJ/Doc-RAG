@@ -1,4 +1,4 @@
-"""Pytest fixtures for Milestone 2 ingestion tests.
+"""Pytest fixtures for Milestone 2 and 3 tests.
 
 Provides helpers to generate in-memory PDF documents for testing without
 external file dependencies.
@@ -8,7 +8,19 @@ from __future__ import annotations
 
 from typing import Callable
 
+import os
 import pytest
+
+from app.core.config import reset_settings
+
+
+@pytest.fixture(autouse=True)
+def _reset_settings(monkeypatch):
+    """Provide test credentials and reset cached settings around each test."""
+    monkeypatch.setenv("GEMINI_API_KEY", "test-api-key-12345")
+    reset_settings()
+    yield
+    reset_settings()
 
 
 def _pdf_obj(num: int, content: bytes, parts: list[bytes]) -> int:
