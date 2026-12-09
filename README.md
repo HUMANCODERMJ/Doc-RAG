@@ -151,7 +151,75 @@ All tests must pass before proceeding to subsequent milestones.
 
 ## Testing
 
-36 unit tests cover configuration loading/validation, model creation and validation, document status validation, interface signature consistency, exception inheritance, and bootstrap behavior. Tests do not require real API keys or external services.
+142 unit and integration tests cover all milestones. Tests do not require real API keys or external services.
+
+```bash
+pytest
+```
+
+All tests must pass before proceeding to subsequent milestones.
+
+## Milestone 3 — Embeddings and Vector Storage (Complete)
+
+Milestone 3 implements Gemini embedding generation, persistent ChromaDB storage, and dense vector retrieval on top of Milestones 1 and 2.
+
+### What was implemented
+
+**1. Gemini Embedding Client** (`app/embeddings/embedding_client.py`)
+- Uses Google's official `google-generativeai` SDK
+- Supports document and query embedding with different task types (`RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY`)
+- Batch embedding for efficiency
+- Validates embedding dimensions and numerical values (rejects NaN/infinite)
+- Wraps Google API errors in `EmbeddingProviderError`
+
+**2. Embedding Service** (`app/embeddings/embedding_service.py`)
+- Orchestrates batch embedding generation through injected provider
+- Preserves input ordering across batches
+- Configurable batch size from settings
+- Validates embedding count and dimensions
+- Provides `embed_query`/`embed_queries` for search queries
+
+**3. ChromaDB Vector Store** (`app/storage/chroma_store.py`)
+- Persistent ChromaDB client with explicit cosine distance metric
+- Index compatibility validation (embedding model, dimensions, distance metric, task types)
+- Stores chunk text as ChromaDB document, metadata as structured fields
+- Document-scoped filtering and chunk count queries
+- Duplicate ID handling via upsert
+- Index metadata persisted to JSON file alongside ChromaDB data
+
+**4. Dense Retriever** (`app/retrieval/dense_retriever.py`)
+- Query embedding through `EmbeddingService`
+- Vector similarity search with optional document filtering
+- Distance-to-similarity conversion for cosine/L2/inner-product metrics
+- Returns `RetrievedChunk` with source="dense", rank, and normalized score
+
+**5. Indexing Service** (`app/services/indexing_service.py`)
+- Orchestrates complete pipeline: ingestion → embedding → storage
+- Document status lifecycle: UPLOADED → PROCESSING → INDEXED/FAILED
+- Clean failure handling with status rollback
+- Safe re-indexing by deleting existing chunks first
+
+**6. Document Store** (`app/storage/document_store.py`)
+- File-based document metadata persistence (JSON)
+- CRUD operations with status transitions
+- Persistence across restarts
+
+**7. Bootstrap** (`app/bootstrap.py`)
+- All Milestone 3 components wired as concrete implementations
+- Placeholders remain for LexicalSearchProvider, ChunkRepository, LLMProvider
+
+### Known Limitations
+
+- Extraction only works for PDFs with extractable text layer (no OCR)
+- Token counts are word-based approximations, not Gemini tokenizer counts
+- No BM25 lexical search, RRF, or hybrid retrieval (Milestone 4)
+- No LLM answer generation or summarization (Milestones 5-6)
+- No Streamlit UI (Milestone 7+)
+
+### Dependencies Added
+
+- `google-generativeai>=0.8.0` — Official Gemini SDK for embedding API
+- `chromadb>=0.5.0` — Persistent vector database
 
 ## License
 

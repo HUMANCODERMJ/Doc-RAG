@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     embedding_dimensions: int = Field(
         default=768, ge=1, description="Embedding vector dimension"
     )
+    embedding_task_type: str = Field(
+        default="RETRIEVAL_DOCUMENT", description="Task type for document embeddings"
+    )
+    embedding_query_task_type: str = Field(
+        default="RETRIEVAL_QUERY", description="Task type for query embeddings"
+    )
 
     # --- Vector store ---
     chroma_persist_directory: str = Field(
@@ -32,6 +38,9 @@ class Settings(BaseSettings):
     )
     chroma_collection_name: str = Field(
         default="document_embeddings", description="ChromaDB collection name"
+    )
+    chroma_distance_metric: str = Field(
+        default="cosine", description="ChromaDB distance metric: cosine, l2, or ip"
     )
     faiss_persist_directory: str | None = Field(
         default=None, description="Optional FAISS persistence directory"
@@ -67,6 +76,9 @@ class Settings(BaseSettings):
     rrf_constant: int = Field(
         default=60, ge=1, description="Reciprocal Rank Fusion constant k"
     )
+    embedding_batch_size: int = Field(
+        default=32, ge=1, le=100, description="Batch size for embedding API calls"
+    )
 
     # --- Generation ---
     context_budget: int = Field(
@@ -85,6 +97,30 @@ class Settings(BaseSettings):
         """Chunk overlap must be smaller than chunk size."""
         if info.data.get("chunk_size") is not None and v >= info.data["chunk_size"]:
             raise ValueError("chunk_overlap must be less than chunk_size")
+        return v
+
+    @field_validator("chroma_distance_metric")
+    @classmethod
+    def _validate_distance_metric(cls, v: str) -> str:
+        """ChromaDB distance metric must be one of the supported values."""
+        allowed = {"cosine", "l2", "ip"}
+        if v not in allowed:
+            raise ValueError(f"chroma_distance_metric must be one of {allowed}")
+        return v
+
+    @field_validator("embedding_task_type", "embedding_query_task_type")
+    @classmethod
+    def _validate_task_type(cls, v: str) -> str:
+        """Task type must be a recognized Gemini embedding task type."""
+        allowed = {
+            "RETRIEVAL_DOCUMENT",
+            "RETRIEVAL_QUERY",
+            "SEMANTIC_SIMILARITY",
+            "CLASSIFICATION",
+            "CLUSTERING",
+        }
+        if v not in allowed:
+            raise ValueError(f"embedding task type must be one of {allowed}")
         return v
 
     @model_validator(mode="after")

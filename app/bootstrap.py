@@ -28,9 +28,15 @@ from app.core.interfaces import (
     TextCleaner,
     VectorStore,
 )
+from app.embeddings.embedding_client import create_embedding_client
+from app.embeddings.embedding_service import create_embedding_service
 from app.ingestion.chunker import create_text_chunker
 from app.ingestion.pdf_extractor import create_pdf_extractor
 from app.ingestion.text_cleaner import create_text_cleaner
+from app.retrieval.dense_retriever import create_dense_retriever
+from app.services.indexing_service import create_indexing_service
+from app.storage.chroma_store import create_chroma_store
+from app.storage.document_store import create_document_store
 
 
 class _PlaceholderComponent:
@@ -46,56 +52,14 @@ class _PlaceholderComponent:
         )
 
 
-class _PlaceholderEmbeddingProvider(_PlaceholderComponent, EmbeddingProvider):
-    def embed_text(self, text: str) -> Any:
-        raise NotImplementedError("EmbeddingProvider.embed_text is not yet implemented")
-
-    def embed_batch(self, texts: list[str]) -> Any:
-        raise NotImplementedError("EmbeddingProvider.embed_batch is not yet implemented")
-
-
-class _PlaceholderVectorStore(_PlaceholderComponent, VectorStore):
-    def add_chunks(
-        self, document_id: str, chunks: list[Any], embeddings: list[list[float]]
-    ) -> None:
-        raise NotImplementedError("VectorStore.add_chunks is not yet implemented")
-
-    def search(
-        self, query_embedding: list[float], top_k: int
+class _PlaceholderLLMProvider(_PlaceholderComponent, LLMProvider):
+    def generate_answer(
+        self, question: str, context_chunks: list[Any]
     ) -> Any:
-        raise NotImplementedError("VectorStore.search is not yet implemented")
+        raise NotImplementedError("LLMProvider.generate_answer is not yet implemented")
 
-    def delete_document(self, document_id: str) -> None:
-        raise NotImplementedError("VectorStore.delete_document is not yet implemented")
-
-
-class _PlaceholderDocumentRepository(_PlaceholderComponent, DocumentRepository):
-    def save(self, document: Any) -> None:
-        raise NotImplementedError("DocumentRepository.save is not yet implemented")
-
-    def get(self, document_id: str) -> Any:
-        raise NotImplementedError("DocumentRepository.get is not yet implemented")
-
-    def list_all(self) -> Any:
-        raise NotImplementedError("DocumentRepository.list_all is not yet implemented")
-
-    def update_status(self, document_id: str, status: str) -> None:
-        raise NotImplementedError(
-            "DocumentRepository.update_status is not yet implemented"
-        )
-
-
-class _PlaceholderChunkRepository(_PlaceholderComponent, ChunkRepository):
-    def save(self, chunks: list[Any]) -> None:
-        raise NotImplementedError("ChunkRepository.save is not yet implemented")
-
-    def get_by_document(self, document_id: str) -> Any:
-        raise NotImplementedError("ChunkRepository.get_by_document is not yet implemented")
-
-    def delete_by_document(self, document_id: str) -> None:
-        raise NotImplementedError(
-            "ChunkRepository.delete_by_document is not yet implemented"
-        )
+    def generate_summary(self, text: str) -> Any:
+        raise NotImplementedError("LLMProvider.generate_summary is not yet implemented")
 
 
 class _PlaceholderLexicalSearchProvider(
@@ -115,14 +79,17 @@ class _PlaceholderLexicalSearchProvider(
         )
 
 
-class _PlaceholderLLMProvider(_PlaceholderComponent, LLMProvider):
-    def generate_answer(
-        self, question: str, context_chunks: list[Any]
-    ) -> Any:
-        raise NotImplementedError("LLMProvider.generate_answer is not yet implemented")
+class _PlaceholderChunkRepository(_PlaceholderComponent, ChunkRepository):
+    def save(self, chunks: list[Any]) -> None:
+        raise NotImplementedError("ChunkRepository.save is not yet implemented")
 
-    def generate_summary(self, text: str) -> Any:
-        raise NotImplementedError("LLMProvider.generate_summary is not yet implemented")
+    def get_by_document(self, document_id: str) -> Any:
+        raise NotImplementedError("ChunkRepository.get_by_document is not not yet implemented")
+
+    def delete_by_document(self, document_id: str) -> None:
+        raise NotImplementedError(
+            "ChunkRepository.delete_by_document is not yet implemented"
+        )
 
 
 @dataclass(frozen=True)
@@ -130,8 +97,8 @@ class BootstrapResult:
     """Result of the bootstrap composition.
 
     Holds the application settings and all infrastructure dependencies.
-    Concrete implementations are used for ingestion components; placeholders
-    remain for components not yet built.
+    Concrete implementations are used for ingestion, embedding, storage,
+    and retrieval components; placeholders remain for components not yet built.
     """
 
     settings: Settings
@@ -139,9 +106,12 @@ class BootstrapResult:
     text_cleaner: TextCleaner
     text_chunker: TextChunker
     embedding_provider: EmbeddingProvider
+    embedding_service: Any  # EmbeddingService
     vector_store: VectorStore
     document_repository: DocumentRepository
     chunk_repository: ChunkRepository
+    dense_retriever: Any  # DenseRetriever
+    indexing_service: Any  # IndexingService
     lexical_search: LexicalSearchProvider
     llm_provider: LLMProvider
 
@@ -149,22 +119,55 @@ class BootstrapResult:
 def bootstrap() -> BootstrapResult:
     """Compose and return the application object graph.
 
-    Loads application configuration, instantiates concrete ingestion
-    components (PDFExtractor, TextCleaner, TextChunker), and uses placeholder
-    components for infrastructure not yet implemented. Wires them together
-    for consumption by the presentation layer.
+    Loads application configuration, instantiates concrete components for
+    ingestion, embedding, vector storage, and dense retrieval. Wires them
+    together for consumption by the presentation layer.
     """
     settings = get_settings()
 
+    # Concrete ingestion components
+    pdf_extractor = create_pdf_extractor()
+    text_cleaner = create_text_cleaner()
+    text_chunker = create_text_chunker(settings=settings)
+
+    # Concrete embedding components
+    embedding_provider = create_embedding_client(settings=settings)
+    embedding_service = create_embedding_service(
+        embedding_provider=embedding_provider, settings=settings
+    )
+
+    # Concrete storage components
+    vector_store = create_chroma_store(settings=settings)
+    document_repository = create_document_store(settings=settings)
+
+    # Concrete retrieval components
+    dense_retriever = create_dense_retriever(
+        embedding_service=embedding_service,
+        vector_store=vector_store,
+        settings=settings,
+    )
+
+    # Concrete indexing service
+    indexing_service = create_indexing_service(
+        ingestion_service=None,  # Will use defaults
+        embedding_service=embedding_service,
+        vector_store=vector_store,
+        document_repository=document_repository,
+        settings=settings,
+    )
+
     return BootstrapResult(
         settings=settings,
-        pdf_extractor=create_pdf_extractor(),
-        text_cleaner=create_text_cleaner(),
-        text_chunker=create_text_chunker(settings=settings),
-        embedding_provider=_PlaceholderEmbeddingProvider("EmbeddingProvider"),
-        vector_store=_PlaceholderVectorStore("VectorStore"),
-        document_repository=_PlaceholderDocumentRepository("DocumentRepository"),
+        pdf_extractor=pdf_extractor,
+        text_cleaner=text_cleaner,
+        text_chunker=text_chunker,
+        embedding_provider=embedding_provider,
+        embedding_service=embedding_service,
+        vector_store=vector_store,
+        document_repository=document_repository,
         chunk_repository=_PlaceholderChunkRepository("ChunkRepository"),
+        dense_retriever=dense_retriever,
+        indexing_service=indexing_service,
         lexical_search=_PlaceholderLexicalSearchProvider("LexicalSearchProvider"),
         llm_provider=_PlaceholderLLMProvider("LLMProvider"),
     )
