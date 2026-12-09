@@ -15,6 +15,13 @@ def _set_env(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-api-key-12345")
 
 
+def _make_mock_embedding_response(values: list[list[float]]):
+    """Create a mock EmbedContentResponse with ContentEmbedding objects."""
+    from google.genai import types
+    embeddings = [types.ContentEmbedding(values=v) for v in values]
+    return types.EmbedContentResponse(embeddings=embeddings)
+
+
 def test_embedding_client_creation(_set_env):
     """Embedding client should be created with valid settings."""
     reset_settings()
@@ -27,18 +34,18 @@ def test_embed_text_returns_vector(_set_env):
     reset_settings()
     client = create_embedding_client()
 
-    # Mock the genai.embed_content call
-    with patch("google.generativeai.embed_content") as mock_embed:
-        mock_embed.return_value = {
-            "embedding": [[0.1] * 768]
-        }
+    # Mock the genai.Client.models.embed_content call
+    with patch.object(client, "_ensure_client") as mock_ensure:
+        mock_client = MagicMock()
+        mock_client.models.embed_content.return_value = _make_mock_embedding_response([[0.1] * 768])
+        mock_ensure.return_value = mock_client
 
         embedding = client.embed_text("test text")
 
         assert isinstance(embedding, list)
         assert len(embedding) == 768
         assert all(isinstance(x, (int, float)) for x in embedding)
-        mock_embed.assert_called_once()
+        mock_client.models.embed_content.assert_called_once()
 
 
 def test_embed_batch_preserves_order(_set_env):
@@ -46,10 +53,12 @@ def test_embed_batch_preserves_order(_set_env):
     reset_settings()
     client = create_embedding_client()
 
-    with patch("google.generativeai.embed_content") as mock_embed:
-        mock_embed.return_value = {
-            "embedding": [[0.1] * 768, [0.2] * 768, [0.3] * 768]
-        }
+    with patch.object(client, "_ensure_client") as mock_ensure:
+        mock_client = MagicMock()
+        mock_client.models.embed_content.return_value = _make_mock_embedding_response(
+            [[0.1] * 768, [0.2] * 768, [0.3] * 768]
+        )
+        mock_ensure.return_value = mock_client
 
         texts = ["first text", "second text", "third text"]
         embeddings = client.embed_batch(texts)
@@ -92,9 +101,12 @@ def test_api_error_wrapped_in_embedding_provider_error(_set_env):
     reset_settings()
     client = create_embedding_client()
 
-    with patch("google.generativeai.embed_content") as mock_embed:
-        from google.api_core import exceptions as google_exceptions
-        mock_embed.side_effect = google_exceptions.GoogleAPICallError("API failed")
+    with patch.object(client, "_ensure_client") as mock_ensure:
+        mock_client = MagicMock()
+        from google.genai.errors import APIError
+        # APIError requires response_json parameter
+        mock_client.models.embed_content.side_effect = APIError("API failed", response_json={})
+        mock_ensure.return_value = mock_client
 
         with pytest.raises(EmbeddingProviderError) as exc_info:
             client.embed_text("test")
@@ -107,9 +119,12 @@ def test_invalid_dimension_raises(_set_env):
     reset_settings()
     client = create_embedding_client(Settings(embedding_dimensions=768))
 
-    with patch("google.generativeai.embed_content") as mock_embed:
-        # Return wrong dimension
-        mock_embed.return_value = {"embedding": [[0.1] * 512]}
+    with patch.object(client, "_ensure_client") as mock_ensure:
+        mock_client = MagicMock()
+        mock_client.models.embed_content.return_value = _make_mock_embedding_response(
+            [[0.1] * 512]
+        )
+        mock_ensure.return_value = mock_client
 
         with pytest.raises(EmbeddingProviderError) as exc_info:
             client.embed_text("test")
@@ -122,8 +137,12 @@ def test_nan_in_embedding_raises(_set_env):
     reset_settings()
     client = create_embedding_client()
 
-    with patch("google.generativeai.embed_content") as mock_embed:
-        mock_embed.return_value = {"embedding": [[float("nan")] * 768]}
+    with patch.object(client, "_ensure_client") as mock_ensure:
+        mock_client = MagicMock()
+        mock_client.models.embed_content.return_value = _make_mock_embedding_response(
+            [[float("nan")] * 768]
+        )
+        mock_ensure.return_value = mock_client
 
         with pytest.raises(EmbeddingProviderError) as exc_info:
             client.embed_text("test")
@@ -136,8 +155,12 @@ def test_infinite_in_embedding_raises(_set_env):
     reset_settings()
     client = create_embedding_client()
 
-    with patch("google.generativeai.embed_content") as mock_embed:
-        mock_embed.return_value = {"embedding": [[float("inf")] * 768]}
+    with patch.object(client, "_ensure_client") as mock_ensure:
+        mock_client = MagicMock()
+        mock_client.models.embed_content.return_value = _make_mock_embedding_response(
+            [[float("inf")] * 768]
+        )
+        mock_ensure.return_value = mock_client
 
         with pytest.raises(EmbeddingProviderError) as exc_info:
             client.embed_text("test")
@@ -150,14 +173,20 @@ def test_embed_query_uses_query_task_type(_set_env):
     reset_settings()
     client = create_embedding_client()
 
-    with patch("google.generativeai.embed_content") as mock_embed:
-        mock_embed.return_value = {"embedding": [[0.1] * 768]}
+    with patch.object(client, "_ensure_client") as mock_ensure:
+        mock_client = MagicMock()
+        mock_client.models.embed_content.return_value = _make_mock_embedding_response(
+            [[0.1] * 768]
+        )
+        mock_ensure.return_value = mock_client
 
         client.embed_query("test query")
 
-        # Check task_type was passed
-        call_kwargs = mock_embed.call_args.kwargs
-        assert call_kwargs["task_type"] == "RETRIEVAL_QUERY"
+        # Check task_type was passed in config
+        call_kwargs = mock_client.models.embed_content.call_args.kwargs
+        config = call_kwargs.get("config")
+        assert config is not None
+        assert config.task_type == "RETRIEVAL_QUERY"
 
 
 def test_missing_api_key_raises(monkeypatch: pytest.MonkeyPatch):

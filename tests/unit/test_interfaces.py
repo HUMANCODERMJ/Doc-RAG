@@ -64,12 +64,13 @@ def test_embedding_provider_interface() -> None:
 
 
 def test_vector_store_interface() -> None:
-    """VectorStore should expose add_chunks, search, delete_document."""
+    """VectorStore should expose add_chunks, search, delete_document, validate_configuration."""
     methods = _protocol_methods(VectorStore)
     assert set(methods.keys()) == {
         "add_chunks",
         "search",
         "delete_document",
+        "validate_configuration",
     }
     assert list(methods["add_chunks"].parameters.keys()) == [
         "self",
@@ -78,6 +79,7 @@ def test_vector_store_interface() -> None:
         "embeddings",
     ]
     assert list(methods["search"].parameters.keys()) == ["self", "query_embedding", "top_k"]
+    assert list(methods["validate_configuration"].parameters.keys()) == ["self", "settings"]
 
 
 def test_document_repository_interface() -> None:
