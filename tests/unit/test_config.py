@@ -66,12 +66,12 @@ def test_chunk_overlap_must_be_less_than_chunk_size(
 
 
 def test_final_top_k_must_not_exceed_candidates(_set_env: None) -> None:
-    """final_top_k above max(dense_top_k, bm25_top_k) should be rejected."""
+    """final_top_k above max(dense_retrieval_top_k, lexical_retrieval_top_k) should be rejected."""
     with pytest.raises(ValidationError):
         Settings(
             gemini_api_key="k",
-            dense_top_k=3,
-            bm25_top_k=3,
+            dense_retrieval_top_k=3,
+            lexical_retrieval_top_k=3,
             final_top_k=10,
         )
 
