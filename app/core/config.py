@@ -46,6 +46,11 @@ class Settings(BaseSettings):
         default=None, description="Optional FAISS persistence directory"
     )
 
+    # --- Lexical index ---
+    lexical_persist_directory: str = Field(
+        default="data/lexical", description="BM25 lexical index persistence directory"
+    )
+
     # --- Ingestion ---
     pdf_upload_directory: str = Field(
         default="data/uploads", description="Directory for uploaded PDFs"
@@ -70,6 +75,12 @@ class Settings(BaseSettings):
         default=10, ge=1, description="Number of candidates from dense retrieval"
     )
     bm25_top_k: int = Field(default=10, ge=1, description="Number of candidates from BM25 search")
+    bm25_k1: float = Field(
+        default=1.5, ge=0.0, description="BM25 k1 parameter (term frequency saturation)"
+    )
+    bm25_b: float = Field(
+        default=0.75, ge=0.0, le=1.0, description="BM25 b parameter (document length normalization)"
+    )
     final_top_k: int = Field(
         default=5, ge=1, description="Final number of chunks after re-ranking"
     )

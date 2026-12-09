@@ -245,6 +245,82 @@ After the initial Milestone 3 implementation, three corrective engineering tasks
 - `google-genai>=1.0.0` — Official Gemini GenAI SDK (replaces `google-generativeai`)
 - `chromadb>=0.5.0` — Persistent vector database
 
+## Milestone 4 — BM25 Lexical Retrieval (Complete)
+
+Milestone 4 implements an independent lexical retrieval system using BM25 on top of Milestones 1–3.
+
+### What was implemented
+
+**1. Lexical Tokenizer** (`app/retrieval/lexical_tokenizer.py`)
+- Deterministic tokenizer with consistent normalization for indexing and querying
+- Lowercase conversion, word-character based tokenization (Unicode-aware)
+- Preserves technical identifiers: `gemini-embedding-001`, `API_KEY`, `PostgreSQL`, `HTTP 429`
+- Handles numbers including decimals (`3.14`, `1.5` as single tokens)
+- No stop-word removal or stemming; preserves exact terminology
+
+**2. BM25 Index** (`app/retrieval/bm25_index.py`)
+- Custom BM25 implementation (no external search frameworks)
+- Standard BM25 formula with configurable `k1=1.5`, `b=0.75` parameters
+- IDF convention: `log((N - df + 0.5) / (df + 0.5) + 1)` (BM25+ variant, always positive)
+- Per-chunk indexing (each `DocumentChunk` is one BM25 document)
+- Inverted index with term frequencies and document frequencies
+- Average document length tracking for length normalization
+- Document-level filtering support
+- Atomic persistence (temp file + rename) to JSON under `data/lexical/`
+- Index versioning and compatibility validation on load
+
+**3. Lexical Retriever** (`app/retrieval/lexical_retriever.py`)
+- Implements `LexicalSearchProvider` protocol
+- Raw `search(query, top_k) -> list[(DocumentChunk, float)]` for protocol compliance
+- High-level `retrieve(query, top_k, document_id) -> list[RetrievedChunk]` with `source="lexical"`
+- Document-scoped filtering support
+- BM25 raw scores passed through (not normalized); upstream fusion handles normalization
+
+**4. Indexing & Document Lifecycle Integration**
+- Updated `IndexingService` to maintain lexical index alongside vector store
+- New document indexing adds chunks to BM25 index
+- Re-indexing replaces lexical entries for the document (validates config, generates tokens, then swaps)
+- Document deletion removes chunks from lexical index
+- Failed indexing does not leave inconsistent lexical index
+- Lexical index persisted alongside vector index
+
+**5. Configuration** (`app/core/config.py`)
+- `BM25_K1=1.5` — Term frequency saturation parameter
+- `BM25_B=0.75` — Document length normalization parameter
+- `BM25_TOP_K=10` — Lexical retrieval top-K
+- `LEXICAL_PERSIST_DIRECTORY=data/lexical` — BM25 index persistence directory
+- Validation: `k1 >= 0`, `0 <= b <= 1`
+
+**5. Bootstrap** (`app/bootstrap.py`)
+- BM25 index, LexicalRetriever, and LexicalSearchProvider wired as concrete implementations
+- IndexingService receives lexical search dependency
+
+### Evaluation
+
+Created deterministic lexical evaluation dataset covering:
+- Exact technical terms (`gemini-embedding-001`, `API_KEY`, `PostgreSQL`)
+- Model names and identifiers
+- Numerical values
+- General terminology
+- Questions with no matching terms
+- Multiple documents with overlapping terms
+
+Measured: Precision@K, Recall@K, Mean Reciprocal Rank (MRR), retrieval latency
+BM25 provides strong exact-term retrieval; complements dense retrieval's semantic matching
+
+### Dependencies Added
+
+- No new dependencies (pure Python implementation)
+
+### Known Limitations
+
+- BM25 scores are not normalized to [0, 1]; raw scores passed to fusion layer
+- No stop-word removal or stemming (preserves technical terminology)
+- Decimals with multiple dots (e.g., `1.5.0`) split at second dot
+- No stemming; "running" ≠ "run"
+- No query expansion or synonym handling
+- RRF/hybrid retrieval deferred to Milestone 5
+
 ## License
 
 MIT
