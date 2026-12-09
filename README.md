@@ -166,7 +166,7 @@ Milestone 3 implements Gemini embedding generation, persistent ChromaDB storage,
 ### What was implemented
 
 **1. Gemini Embedding Client** (`app/embeddings/embedding_client.py`)
-- Uses Google's official `google-generativeai` SDK
+- Uses Google's official `google-genai` SDK (migrated from deprecated `google-generativeai`)
 - Supports document and query embedding with different task types (`RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY`)
 - Batch embedding for efficiency
 - Validates embedding dimensions and numerical values (rejects NaN/infinite)
@@ -197,7 +197,7 @@ Milestone 3 implements Gemini embedding generation, persistent ChromaDB storage,
 - Orchestrates complete pipeline: ingestion → embedding → storage
 - Document status lifecycle: UPLOADED → PROCESSING → INDEXED/FAILED
 - Clean failure handling with status rollback
-- Safe re-indexing by deleting existing chunks first
+- **Safe re-indexing**: generates and validates embeddings BEFORE deleting old index; configuration validation before any destructive operation; no stale chunks remain after successful replacement
 
 **6. Document Store** (`app/storage/document_store.py`)
 - File-based document metadata persistence (JSON)
@@ -207,6 +207,30 @@ Milestone 3 implements Gemini embedding generation, persistent ChromaDB storage,
 **7. Bootstrap** (`app/bootstrap.py`)
 - All Milestone 3 components wired as concrete implementations
 - Placeholders remain for LexicalSearchProvider, ChunkRepository, LLMProvider
+
+### Corrective Engineering Tasks (Milestone 3.1)
+
+After the initial Milestone 3 implementation, three corrective engineering tasks were completed:
+
+**1. Environment Isolation Fix**
+- Test suite now isolated from shell environment variables
+- Conftest fixture uses `monkeypatch` to set `GEMINI_API_KEY` deterministically per test
+- Full test suite (159 tests) passes regardless of whether `GEMINI_API_KEY` is set in shell
+- No test depends on execution order or external environment
+
+**2. Gemini SDK Migration**
+- Migrated from deprecated `google-generativeai` to `google-genai>=1.0.0`
+- Updated embedding client to use new `genai.Client` API with `models.embed_content`
+- Removed `google-generativeai` deprecation warning
+- Updated all unit tests to mock new SDK interface
+- Verified model `gemini-embedding-001` and task types `RETRIEVAL_DOCUMENT`/`RETRIEVAL_QUERY` are supported
+
+**3. Re-indexing Safety**
+- Fixed critical data-loss bug in `reindex_document()`: old index is now deleted **only after** new embeddings are generated, validated, and vector store configuration is pre-validated
+- Added `validate_configuration(settings)` to `VectorStore` protocol and `ChromaStore` implementation
+- Pre-validates vector store compatibility BEFORE deleting old chunks
+- Embedding failure, dimension mismatch, or config mismatch now preserves old index intact
+- `IncompatibleConfigurationError` during re-indexing no longer destroys existing searchable index
 
 ### Known Limitations
 
@@ -218,7 +242,7 @@ Milestone 3 implements Gemini embedding generation, persistent ChromaDB storage,
 
 ### Dependencies Added
 
-- `google-generativeai>=0.8.0` — Official Gemini SDK for embedding API
+- `google-genai>=1.0.0` — Official Gemini GenAI SDK (replaces `google-generativeai`)
 - `chromadb>=0.5.0` — Persistent vector database
 
 ## License

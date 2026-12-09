@@ -117,6 +117,68 @@ class ChromaStore(VectorStore):
                 f"Failed to validate collection compatibility: {exc}", cause=exc
             ) from exc
 
+    def validate_configuration(self, settings: Settings) -> None:
+        """Validate that the current ChromaDB collection configuration matches the expected settings.
+
+        This method can be called before mutating operations to ensure the store
+        configuration is compatible with the current application settings.
+
+        Args:
+            settings: The current application settings to validate against.
+
+        Raises:
+            IncompatibleConfigurationError: If the store configuration is incompatible.
+        """
+        # Create a temporary ChromaStore with the provided settings to validate against
+        # the existing collection configuration without modifying this instance's settings.
+        import json
+
+        # Read the stored index config directly
+        import os
+        metadata_path = os.path.join(
+            settings.chroma_persist_directory,
+            f"{settings.chroma_collection_name}_index_config.json"
+        )
+
+        if not os.path.exists(metadata_path):
+            # No stored config - compatible by definition (will create new)
+            return
+
+        try:
+            with open(metadata_path, "r") as f:
+                stored_config = json.load(f)
+        except Exception:
+            # If we can't read the config, assume compatible (will error on actual access)
+            return
+
+        # Build current expected configuration
+        current_config = {
+            "embedding_model": settings.embedding_model_name,
+            "embedding_dimensions": settings.embedding_dimensions,
+            "distance_metric": settings.chroma_distance_metric,
+            "task_type_document": settings.embedding_task_type,
+            "task_type_query": settings.embedding_query_task_type,
+            "config_version": _EXPECTED_CONFIG_VERSION,
+        }
+
+        # Compare configurations
+        mismatches = []
+        for key, expected_val in current_config.items():
+            if key in stored_config and stored_config[key] != expected_val:
+                mismatches.append(
+                    f"{key}: stored={stored_config[key]}, expected={expected_val}"
+                )
+
+        if mismatches:
+            raise IncompatibleConfigurationError(
+                "ChromaDB collection has incompatible configuration. "
+                "Reindexing is required. "
+                f"Mismatches: {'; '.join(mismatches)}"
+            )
+
+        # Also validate distance metric from ChromaDB collection metadata if accessible
+        # (This requires an active collection, so we just check the stored config)
+
     def _metadata_to_chunk(
         self, doc: str, metadata: dict[str, Any], embedding: list[float]
     ) -> DocumentChunk:

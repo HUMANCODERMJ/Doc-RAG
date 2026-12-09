@@ -7,7 +7,7 @@ its responsibility, method signatures, input/output types, and expected failure
 behavior.
 """
 
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from .models import (
     Document,
@@ -16,6 +16,9 @@ from .models import (
     RetrievedChunk,
     SourceReference,
 )
+
+if TYPE_CHECKING:
+    from .config import Settings
 
 
 @runtime_checkable
@@ -87,6 +90,17 @@ class VectorStore(Protocol):
     ) -> list[tuple[DocumentChunk, float]]: ...
 
     def delete_document(self, document_id: str) -> None: ...
+
+    def validate_configuration(self, settings: "Settings") -> None:
+        """Validate that the current store configuration matches the expected settings.
+
+        Args:
+            settings: The current application settings to validate against.
+
+        Raises:
+            IncompatibleConfigurationError: If the store configuration is incompatible.
+        """
+        ...
 
 
 @runtime_checkable

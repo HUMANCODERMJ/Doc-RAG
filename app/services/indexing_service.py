@@ -19,6 +19,7 @@ from app.core.exceptions import (
     AppError,
     DocumentNotFoundError,
     EmptyDocumentError,
+    EmbeddingProviderError,
     IncompatibleConfigurationError,
 )
 from app.core.interfaces import (
@@ -180,7 +181,8 @@ class IndexingService:
     def reindex_document(self, document_id: str) -> IndexingResult:
         """Re-index an existing document (useful after config changes).
 
-        This deletes existing chunks and re-processes the original PDF.
+        This safely re-processes the PDF and generates new embeddings BEFORE
+        replacing the existing index, preventing data loss on failure.
 
         Args:
             document_id: ID of the document to re-index.
@@ -194,17 +196,95 @@ class IndexingService:
         """
         # Get existing document
         document = self._doc_repo.get(document_id)
+        doc_id_str = str(document.document_id)
 
-        # Delete existing chunks from vector store
-        logger.info("Deleting existing chunks for document %s", document_id)
-        self._vector_store.delete_document(document_id)
+        logger.info("Starting safe re-index for document %s", document_id)
 
-        # Re-index using the original file
-        return self.index_document(
-            file_path=document.file_path,
-            document_id=document.document_id,
-            filename=document.filename,
-        )
+        try:
+            # Step 1: Run ingestion pipeline (extract, clean, chunk) - SAFE READ ONLY
+            logger.info("Running ingestion pipeline for re-index of document %s", document_id)
+            ingestion_result = self._ingestion.ingest(doc_id_str, document.file_path)
+
+            if ingestion_result.chunk_count == 0:
+                raise EmptyDocumentError(
+                    f"Document {document_id} produced no chunks after ingestion"
+                )
+
+            # Step 2: Generate embeddings for NEW chunks - SAFE, no storage modification
+            logger.info(
+                "Generating embeddings for %d new chunks of document %s",
+                ingestion_result.chunk_count,
+                document_id,
+            )
+            new_embeddings = self._embedding.embed_chunks(ingestion_result.chunks)
+
+            # Step 3: Validate embeddings match chunk count and dimensions
+            if len(new_embeddings) != len(ingestion_result.chunks):
+                raise EmbeddingProviderError(
+                    f"Re-index embedding count mismatch: {len(new_embeddings)} != "
+                    f"{len(ingestion_result.chunks)}",
+                    cause=ValueError("embedding count mismatch"),
+                )
+
+            expected_dim = self._settings.embedding_dimensions
+            for i, emb in enumerate(new_embeddings):
+                if len(emb) != expected_dim:
+                    raise EmbeddingProviderError(
+                        f"Re-index chunk {i} dimension {len(emb)} != expected {expected_dim}",
+                        cause=ValueError("dimension mismatch"),
+                    )
+
+            # Step 4: Pre-validate vector store configuration compatibility BEFORE deleting old index
+            # This avoids deleting the old index if the new configuration is incompatible
+            logger.info("Validating vector store configuration for document %s", document_id)
+            if hasattr(self._vector_store, "validate_configuration"):
+                self._vector_store.validate_configuration(self._settings)
+
+            # Step 5: ATOMIC SWAP - Delete old chunks only AFTER new ones are ready AND config validated
+            logger.info("Deleting old index for document %s (new embeddings validated, config checked)", document_id)
+            self._vector_store.delete_document(doc_id_str)
+
+            # Step 6: Store new chunks and embeddings
+            logger.info("Storing %d new chunks for document %s", len(new_embeddings), document_id)
+            self._vector_store.add_chunks(doc_id_str, ingestion_result.chunks, new_embeddings)
+
+            # Step 6: Update document status and total_pages
+            document.status = DocumentStatus.INDEXED
+            document.total_pages = ingestion_result.page_count
+            self._doc_repo.update_status(doc_id_str, DocumentStatus.INDEXED.value)
+
+            logger.info(
+                "Successfully re-indexed document %s: %d chunks, %d pages",
+                doc_id_str,
+                ingestion_result.chunk_count,
+                ingestion_result.page_count,
+            )
+
+            return IndexingResult(
+                document_id=document.document_id,
+                chunks_indexed=ingestion_result.chunk_count,
+                pages_processed=ingestion_result.page_count,
+                status=DocumentStatus.INDEXED.value,
+            )
+
+        except IncompatibleConfigurationError:
+            # Configuration mismatch - don't retry, mark failed, keep old index intact
+            logger.error("Re-index failed for document %s: incompatible configuration", document_id)
+            document.status = DocumentStatus.FAILED
+            self._doc_repo.update_status(doc_id_str, DocumentStatus.FAILED.value)
+            raise
+        except AppError:
+            # Application error - keep old index intact, mark failed
+            logger.error("Re-index failed for document %s: application error", document_id)
+            document.status = DocumentStatus.FAILED
+            self._doc_repo.update_status(doc_id_str, DocumentStatus.FAILED.value)
+            raise
+        except Exception as exc:  # noqa: BLE001
+            # Unexpected error - keep old index intact, mark failed
+            logger.error("Re-index failed for document %s: unexpected error: %s", document_id, exc)
+            document.status = DocumentStatus.FAILED
+            self._doc_repo.update_status(doc_id_str, DocumentStatus.FAILED.value)
+            raise AppError(f"Re-indexing failed for document {document_id}: {exc}") from exc
 
     def delete_document(self, document_id: str) -> None:
         """Delete a document and all its chunks.

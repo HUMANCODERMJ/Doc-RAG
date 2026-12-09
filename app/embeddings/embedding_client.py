@@ -1,18 +1,17 @@
 """Gemini embedding client implementation.
 
-Uses Google's official ``google-generativeai`` SDK to communicate with the
+Uses Google's official ``google-genai`` SDK to communicate with the
 Gemini Embedding API.  Encapsulates all provider-specific API communication.
 """
 
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
-from uuid import uuid4
 
-import google.generativeai as genai
-from google.api_core import exceptions as google_exceptions
+from google import genai
+from google.genai import types
+from google.genai.errors import APIError
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import EmbeddingProviderError
@@ -22,20 +21,20 @@ logger = logging.getLogger(__name__)
 
 
 class _GeminiEmbeddingClient(EmbeddingProvider):
-    """Gemini embedding provider using the official Google SDK."""
+    """Gemini embedding provider using the official Google GenAI SDK."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or get_settings()
-        self._configured = False
+        self._client: genai.Client | None = None
         self._model_name = self._settings.embedding_model_name
         self._dimensions = self._settings.embedding_dimensions
         self._document_task_type = self._settings.embedding_task_type
         self._query_task_type = self._settings.embedding_query_task_type
 
-    def _ensure_configured(self) -> None:
-        """Initialize the Gemini client with the API key."""
-        if self._configured:
-            return
+    def _ensure_client(self) -> genai.Client:
+        """Initialize the GenAI client with the API key."""
+        if self._client is not None:
+            return self._client
 
         api_key = self._settings.gemini_api_key
         if not api_key:
@@ -43,14 +42,14 @@ class _GeminiEmbeddingClient(EmbeddingProvider):
                 "Gemini API key is not configured", cause=ValueError("missing GEMINI_API_KEY")
             )
 
-        genai.configure(api_key=api_key)
-        self._configured = True
+        self._client = genai.Client(api_key=api_key)
+        return self._client
 
     def _embed_with_task_type(
         self, texts: list[str], task_type: str
     ) -> list[list[float]]:
         """Embed a batch of texts with the specified task type."""
-        self._ensure_configured()
+        client = self._ensure_client()
 
         if not texts:
             raise EmbeddingProviderError(
@@ -67,13 +66,15 @@ class _GeminiEmbeddingClient(EmbeddingProvider):
 
         try:
             # Use the embed_content API with batch support
-            response = genai.embed_content(
+            response: types.EmbedContentResponse = client.models.embed_content(
                 model=self._model_name,
-                content=normalized,
-                task_type=task_type,
-                output_dimensionality=self._dimensions,
+                contents=normalized,
+                config=types.EmbedContentConfig(
+                    task_type=task_type,
+                    output_dimensionality=self._dimensions,
+                ),
             )
-        except google_exceptions.GoogleAPICallError as exc:
+        except APIError as exc:
             raise EmbeddingProviderError(
                 f"Gemini embedding API call failed: {exc}", cause=exc
             ) from exc
@@ -83,10 +84,17 @@ class _GeminiEmbeddingClient(EmbeddingProvider):
             ) from exc
 
         # Extract embeddings from response
-        embeddings = response.get("embedding", [])
-        if not embeddings:
+        embeddings_list = response.embeddings
+        if not embeddings_list:
             raise EmbeddingProviderError(
                 "API returned no embeddings", cause=ValueError("empty embedding response")
+            )
+
+        embeddings = [emb.values for emb in embeddings_list if emb.values is not None]
+        if len(embeddings) != len(normalized):
+            raise EmbeddingProviderError(
+                f"Expected {len(normalized)} embeddings, got {len(embeddings)}",
+                cause=ValueError("embedding count mismatch"),
             )
 
         # Validate embedding dimensions
