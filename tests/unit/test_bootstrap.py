@@ -57,17 +57,13 @@ def test_placeholder_components_raise_not_implemented() -> None:
     """Placeholder components should raise NotImplementedError on any access."""
     result = bootstrap()
 
-    # Components that remain placeholders after Milestone 3:
+    # Components that remain placeholders after Milestone 4:
     # - ChunkRepository
-    # - LexicalSearchProvider
     # - LLMProvider
     placeholders = [
         ("chunk_repository", lambda: result.chunk_repository.save([])),
         ("chunk_repository", lambda: result.chunk_repository.get_by_document("doc-id")),
         ("chunk_repository", lambda: result.chunk_repository.delete_by_document("doc-id")),
-        ("lexical_search", lambda: result.lexical_search.add_chunks([])),
-        ("lexical_search", lambda: result.lexical_search.search("query", 5)),
-        ("lexical_search", lambda: result.lexical_search.remove_document("doc-id")),
         ("llm_provider", lambda: result.llm_provider.generate_answer("question", [])),
         ("llm_provider", lambda: result.llm_provider.generate_summary("text")),
     ]
@@ -78,7 +74,7 @@ def test_placeholder_components_raise_not_implemented() -> None:
 
 
 def test_real_components_do_not_raise_not_implemented() -> None:
-    """Components implemented in Milestones 2 and 3 should not raise NotImplementedError."""
+    """Components implemented in Milestones 2, 3, and 4 should not raise NotImplementedError."""
     result = bootstrap()
 
     # Ingestion components (Milestone 2)
@@ -115,11 +111,17 @@ def test_real_components_do_not_raise_not_implemented() -> None:
     except NotImplementedError:
         pytest.fail("document_repository should be a real implementation, not a placeholder")
 
+    # Lexical search (Milestone 4) - should be a real implementation
+    try:
+        result.lexical_search.add_chunks([])
+    except NotImplementedError:
+        pytest.fail("lexical_search should be a real implementation, not a placeholder")
+
 
 def test_bootstrap_messages_are_descriptive() -> None:
     """NotImplementedError messages should name the component."""
     result = bootstrap()
-    for component in [result.chunk_repository, result.lexical_search, result.llm_provider]:
+    for component in [result.chunk_repository, result.llm_provider]:
         try:
             getattr(component, "save")([])
         except NotImplementedError as exc:
