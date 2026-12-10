@@ -43,7 +43,7 @@ def test_settings_defaults(_set_env: None) -> None:
     assert settings.chroma_persist_directory == "data/chroma"
     assert settings.chroma_collection_name == "document_embeddings"
     assert settings.final_top_k == 5
-    assert settings.context_budget == 4000
+    assert settings.context_token_budget == 4000
     assert settings.temperature == 0.3
 
 
@@ -52,9 +52,9 @@ def test_settings_missing_required_key_raises(
 ) -> None:
     """Settings should fail validation when GEMINI_API_KEY is missing."""
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    # Clear any cached .env-derived values by constructing fresh Settings
+    # Ignore .env as well so a developer's local API key cannot affect the test.
     with pytest.raises((ValidationError, SettingsError, ValueError)):
-        Settings()
+        Settings(_env_file=None)
 
 
 def test_chunk_overlap_must_be_less_than_chunk_size(
