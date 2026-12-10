@@ -10,9 +10,12 @@ behavior.
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from .models import (
+    ContextBuilderResult,
+    ContextChunk,
     Document,
     DocumentChunk,
     ExtractedPage,
+    HybridChunkResult,
     RetrievedChunk,
     SourceReference,
 )
@@ -151,6 +154,42 @@ class LexicalSearchProvider(Protocol):
     def search(self, query: str, top_k: int) -> list[tuple[DocumentChunk, float]]: ...
 
     def remove_document(self, document_id: str) -> None: ...
+
+
+@runtime_checkable
+class HybridRetriever(Protocol):
+    """Perform hybrid search combining dense and lexical retrieval with RRF fusion.
+
+    Responsibility: coordinate dense and lexical retrievers, fuse results via RRF,
+    and return ranked hybrid results with provenance.
+    Failure behavior: raises RuntimeError if retrieval fails.
+    """
+
+    def retrieve(
+        self,
+        query: str,
+        document_id: str | None = None,
+        dense_top_k: int | None = None,
+        lexical_top_k: int | None = None,
+        final_top_k: int | None = None,
+    ) -> list[HybridChunkResult]: ...
+
+
+@runtime_checkable
+class ContextBuilder(Protocol):
+    """Build structured evidence context for LLM generation from hybrid retrieval results.
+
+    Responsibility: select, trim, and structure hybrid retrieval results into
+    a context suitable for LLM generation, respecting token budgets.
+    Failure behavior: raises RuntimeError if context building fails.
+    """
+
+    def build(
+        self,
+        hybrid_results: list[HybridChunkResult],
+        final_top_k: int | None = None,
+        token_budget: int | None = None,
+    ) -> ContextBuilderResult: ...
 
 
 @runtime_checkable

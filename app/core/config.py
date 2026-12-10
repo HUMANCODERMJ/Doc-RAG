@@ -104,14 +104,17 @@ class Settings(BaseSettings):
     )
 
     # --- Generation ---
-    context_budget: int = Field(
-        default=4000, ge=0, description="Maximum characters of context passed to generation"
+    gemini_generation_model: str = Field(
+        default="gemini-1.5-flash", description="Generation model identifier"
     )
     max_output_tokens: int = Field(
         default=1000, ge=1, description="Maximum tokens in generation output"
     )
     temperature: float = Field(
         default=0.3, ge=0.0, le=2.0, description="Sampling temperature for generation"
+    )
+    generation_timeout_seconds: float = Field(
+        default=30.0, ge=1.0, le=120.0, description="Timeout for generation API calls in seconds"
     )
 
     @field_validator("chunk_overlap")
@@ -144,6 +147,21 @@ class Settings(BaseSettings):
         }
         if v not in allowed:
             raise ValueError(f"embedding task type must be one of {allowed}")
+        return v
+
+    @field_validator("gemini_generation_model")
+    @classmethod
+    def _validate_generation_model(cls, v: str) -> str:
+        """Generation model must be a recognized Gemini generation model."""
+        allowed = {
+            "gemini-1.5-flash",
+            "gemini-1.5-pro",
+            "gemini-1.5-flash-8b",
+            "gemini-2.0-flash",
+            "gemini-2.0-flash-lite",
+        }
+        if v not in allowed:
+            raise ValueError(f"generation model must be one of {allowed}")
         return v
 
     @field_validator("rrf_constant")

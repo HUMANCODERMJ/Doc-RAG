@@ -30,6 +30,9 @@ from app.core.interfaces import (
 )
 from app.embeddings.embedding_client import create_embedding_client
 from app.embeddings.embedding_service import create_embedding_service
+from app.generation.gemini_client import create_generation_client
+from app.generation.prompt_builder import create_prompt_builder
+from app.generation.answer_generator import create_answer_generator
 from app.ingestion.chunker import create_text_chunker
 from app.ingestion.pdf_extractor import create_pdf_extractor
 from app.ingestion.text_cleaner import create_text_cleaner
@@ -39,6 +42,7 @@ from app.retrieval.lexical_retriever import create_lexical_retriever
 from app.retrieval.hybrid_retriever import create_hybrid_retriever
 from app.retrieval.rrf import create_rrf
 from app.retrieval.context_builder import create_context_builder
+from app.generation.answer_generator import create_answer_generator
 from app.services.indexing_service import create_indexing_service
 from app.storage.chroma_store import create_chroma_store
 from app.storage.document_store import create_document_store
@@ -121,6 +125,9 @@ class BootstrapResult:
     rrf: Any  # ReciprocalRankFusion
     hybrid_retriever: Any  # HybridRetriever
     context_builder: Any  # ContextBuilder
+    generation_client: Any  # _GeminiGenerationClient
+    prompt_builder: Any  # PromptBuilder
+    answer_generator: Any  # AnswerGenerator
     indexing_service: Any  # IndexingService
     lexical_search: LexicalSearchProvider
     llm_provider: LLMProvider
@@ -173,6 +180,21 @@ def bootstrap() -> BootstrapResult:
     )
     context_builder = create_context_builder(settings=settings)
 
+    # Concrete generation components
+    generation_client = create_generation_client(settings=settings)
+    prompt_builder = create_prompt_builder(settings=settings)
+    answer_generator = create_answer_generator(
+        hybrid_retriever=create_hybrid_retriever(
+            dense_retriever=dense_retriever,
+            lexical_retriever=lexical_retriever,
+            rrf=create_rrf(settings=settings),
+            settings=settings,
+        ),
+        context_builder=create_context_builder(settings=settings),
+        llm_provider=create_generation_client(settings=settings),
+        settings=settings,
+    )
+
     # Concrete indexing service (with lexical search)
     indexing_service = create_indexing_service(
         ingestion_service=None,  # Will use defaults
@@ -196,7 +218,7 @@ def bootstrap() -> BootstrapResult:
         dense_retriever=dense_retriever,
         lexical_retriever=lexical_retriever,
         bm25_index=bm25_index,
-        rrf=create_rrf(settings=settings),
+    rrf=create_rrf(settings=settings),
         hybrid_retriever=create_hybrid_retriever(
             dense_retriever=dense_retriever,
             lexical_retriever=lexical_retriever,
@@ -204,6 +226,19 @@ def bootstrap() -> BootstrapResult:
             settings=settings,
         ),
         context_builder=create_context_builder(settings=settings),
+        generation_client=create_generation_client(settings=settings),
+        prompt_builder=create_prompt_builder(settings=settings),
+        answer_generator=create_answer_generator(
+            hybrid_retriever=create_hybrid_retriever(
+                dense_retriever=dense_retriever,
+                lexical_retriever=lexical_retriever,
+                rrf=create_rrf(settings=settings),
+                settings=settings,
+            ),
+            context_builder=create_context_builder(settings=settings),
+            llm_provider=create_generation_client(settings=settings),
+            settings=settings,
+        ),
         indexing_service=indexing_service,
         lexical_search=lexical_search,
         llm_provider=_PlaceholderLLMProvider("LLMProvider"),
